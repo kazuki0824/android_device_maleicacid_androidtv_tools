@@ -70,7 +70,7 @@ add_patch \
 
 add_patch \
     frameworks/av \
-    "$PATCH_DIR/frameworks_av_pcm_mixer_dual_mono.patch" \
+    "$ANDROID_BUILD_TOP/vendor/maleicacid/tv/tis/platform_patches/lineage-22.1/frameworks_av_pcm_mixer_dual_mono.patch" \
     "Per-track mixed PCM dual mono"
 
 add_patch \
