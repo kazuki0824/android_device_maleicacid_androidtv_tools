@@ -9,7 +9,7 @@
       name="kazuki0824/libaribcaption-android"
       path="vendor/maleicacid/libaribcaption"
       remote="github"
-      revision="agent/add-soong-build" />
+      revision="028e0f9e25e0216a90dbf20ad59dcf21fd4d4e9a" />
   <project
       name="kazuki0824/libyakisoba-cross"
       path="vendor/maleicacid/libyakisoba"
