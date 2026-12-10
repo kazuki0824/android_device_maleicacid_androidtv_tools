@@ -32,14 +32,14 @@ try_patch() {
     local patch="$2"
     local label="$3"
 
-    if git -C "$repo" apply --check "$patch"; then
-        if git -C "$repo" apply "$patch"; then
+    if git -C "$repo" apply --index --check "$patch"; then
+        if git -C "$repo" apply --index "$patch"; then
             PATCH_RESULTS+=("APPLIED  $repo: $label")
         else
             PATCH_RESULTS+=("FAILED   $repo: $label")
             PATCH_FAILURES+=("$repo: $label: apply failed after apply --check succeeded")
         fi
-    elif git -C "$repo" apply --reverse --check "$patch"; then
+    elif git -C "$repo" apply --index --reverse --check "$patch"; then
         PATCH_RESULTS+=("PRESENT  $repo: $label")
     else
         PATCH_RESULTS+=("FAILED   $repo: $label")
