@@ -9,10 +9,11 @@ diff --git a/drm/DrmAtomicStateManager.h b/drm/DrmAtomicStateManager.h
  #include <memory>
  #include <optional>
  
-@@ -108,6 +109,10 @@
+@@ -108,6 +109,11 @@
    std::condition_variable cv_;
    std::mutex mutex_;
    bool exit_thread_{};
++  bool hdcp_enabled_{};
 +  // Observed DRM connector status only, never synthetic HDCP success.
 +  uint32_t hdcp_connector_id_{};
 +  std::optional<uint64_t> last_hdcp_status_;
@@ -39,7 +40,19 @@ diff --git a/drm/DrmAtomicStateManager.cpp b/drm/DrmAtomicStateManager.cpp
  
  namespace android {
  
-@@ -170,6 +173,77 @@
+@@ -40,6 +43,11 @@
+   auto dasm = std::shared_ptr<DrmAtomicStateManager>(
+       new DrmAtomicStateManager());
+ 
+   dasm->pipe_ = pipe;
++  char hdcp[PROPERTY_VALUE_MAX] = {};
++  property_get("ro.vendor.hwc.drm.hdcp.enabled", hdcp, "false");
++  dasm->hdcp_enabled_ =
++      (std::strcmp(hdcp, "true") == 0 || std::strcmp(hdcp, "1") == 0) &&
++      pipe->device->GetName() == "i915";
+   std::thread(&DrmAtomicStateManager::ThreadFn, dasm.get(), dasm).detach();
+ 
+@@ -170,6 +178,70 @@
      }
    }
  
@@ -50,29 +63,23 @@ diff --git a/drm/DrmAtomicStateManager.cpp b/drm/DrmAtomicStateManager.cpp
 +    drmModeAtomicFree(p);
 +  });
 +  bool hdcp_in_commit = false;
-+  if (!args.test_only) {
-+    char gpu[PROPERTY_VALUE_MAX] = {};
-+    char product[PROPERTY_VALUE_MAX] = {};
-+    property_get("ro.vendor.graphics.gpu", gpu, "");
-+    property_get("ro.product.device", product, "");
-+    if (std::strcmp(gpu, "i915") == 0 &&
-+        std::strcmp(product, "r86s_virtio_tv") == 0) {
-+      if (!connector->IsConnected()) {
++  if (!args.test_only && hdcp_enabled_) {
++    if (!connector->IsConnected()) {
++      last_hdcp_status_.reset();
++      next_hdcp_poll_ = {};
++    } else if (connector->GetName().rfind("HDMI-A-", 0) == 0) {
++      if (hdcp_connector_id_ != connector->GetId()) {
++        hdcp_connector_id_ = connector->GetId();
 +        last_hdcp_status_.reset();
 +        next_hdcp_poll_ = {};
-+      } else if (connector->GetName().rfind("HDMI-A-", 0) == 0) {
-+        if (hdcp_connector_id_ != connector->GetId()) {
-+          hdcp_connector_id_ = connector->GetId();
-+          last_hdcp_status_.reset();
-+          next_hdcp_poll_ = {};
-+        }
-+        // Bound KMS property enumeration (which walks all connector
-+        // properties) to 4 Hz instead of every 60/120 Hz frame. A new
-+        // connector is checked immediately; the kernel handles reauth once
-+        // protection is Desired.
-+        const auto now = std::chrono::steady_clock::now();
-+        if (now >= next_hdcp_poll_) {
-+          next_hdcp_poll_ = now + std::chrono::milliseconds(250);
++      }
++      // Bound KMS property enumeration (which walks all connector
++      // properties) to 4 Hz instead of every 60/120 Hz frame. A new
++      // connector is checked immediately; the kernel handles reauth once
++      // protection is Desired.
++      const auto now = std::chrono::steady_clock::now();
++      if (now >= next_hdcp_poll_) {
++        next_hdcp_poll_ = now + std::chrono::milliseconds(250);
 +        DrmProperty protection;
 +        if (drm->GetProperty(connector->GetId(), DRM_MODE_OBJECT_CONNECTOR,
 +                             "Content Protection", &protection) == 0) {
@@ -109,7 +116,6 @@ diff --git a/drm/DrmAtomicStateManager.cpp b/drm/DrmAtomicStateManager.cpp
 +            }
 +          }
 +        }
-+        }
 +      }
 +    }
 +  }
@@ -117,7 +123,7 @@ diff --git a/drm/DrmAtomicStateManager.cpp b/drm/DrmAtomicStateManager.cpp
    uint32_t flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
  
    if (args.test_only) {
-@@ -196,7 +269,15 @@
+@@ -196,7 +268,15 @@
    }
  
    auto err = drmModeAtomicCommit(*drm->GetFd(), pset.get(), flags, drm);
