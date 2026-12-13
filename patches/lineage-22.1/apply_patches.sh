@@ -68,12 +68,10 @@ add_patch \
     "$PATCH_DIR/frameworks_av_tuner_filter_callback_lock.patch" \
     "Tuner Filter callback lock deadlock"
 
-TV_DUAL_MONO_PATCH="$ANDROID_BUILD_TOP/vendor/maleicacid/tv/tis/platform_patches/lineage-22.1/frameworks_av_pcm_mixer_dual_mono.patch"
-if [[ -f "$TV_DUAL_MONO_PATCH" ]]; then
-    add_patch frameworks/av "$TV_DUAL_MONO_PATCH" "Per-track mixed PCM dual mono"
-else
-    echo "[*] TIS mixed PCM dual mono patch absent from the selected tv revision; skipping"
-fi
+add_patch \
+    frameworks/av \
+    "$ANDROID_BUILD_TOP/vendor/maleicacid/tv/tis/platform_patches/lineage-22.1/frameworks_av_pcm_mixer_dual_mono.patch" \
+    "Per-track mixed PCM dual mono"
 
 add_patch \
     frameworks/av \
