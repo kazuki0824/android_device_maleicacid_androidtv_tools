@@ -1,0 +1,13 @@
+diff --git a/src/com/android/tv/ui/AppLayerTvView.java b/src/com/android/tv/ui/AppLayerTvView.java
+index 4c54fb3..809b9e6 100644
+--- a/src/com/android/tv/ui/AppLayerTvView.java
++++ b/src/com/android/tv/ui/AppLayerTvView.java
+@@ -19,2 +19,3 @@ package com.android.tv.ui;
+ import android.content.Context;
++import android.os.Build;
+ import android.util.AttributeSet;
+@@ -64,3 +65,3 @@ public class AppLayerTvView extends TvViewCompat {
+             // Note: See b/29118070 for detail.
+-            ((SurfaceView) child).setSecure(mUseSecureSurface);
++            ((SurfaceView) child).setSecure(mUseSecureSurface && "user".equals(Build.TYPE));
+         }
