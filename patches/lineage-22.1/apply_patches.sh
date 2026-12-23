@@ -59,6 +59,11 @@ add_patch \
     "Tuner Filter null data source"
 
 add_patch \
+    frameworks/base \
+    "$ANDROID_BUILD_TOP/vendor/maleicacid/tv/tuner_hal2/platform_patches/lineage-22.1/android_frameworks_base_tuner_filter_callback_init.patch" \
+    "Tuner Filter callback initialization"
+
+add_patch \
     frameworks/av \
     "$ANDROID_BUILD_TOP/vendor/maleicacid/tv/tuner_hal2/platform_patches/lineage-22.1/android_frameworks_av_tuner_filter_null_data_source.patch" \
     "Tuner Filter null data source"
