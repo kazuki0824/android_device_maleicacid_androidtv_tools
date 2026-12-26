@@ -80,6 +80,11 @@ add_patch \
 
 add_patch \
     frameworks/base \
+    "$PATCH_DIR/frameworks_base_mediasync_listener_lifetime.patch" \
+    "MediaSync release lifetime"
+
+add_patch \
+    frameworks/base \
     "$PATCH_DIR/frameworks_base_dropbox_early_boot_guard.patch" \
     "DropBox early-boot guard"
 

@@ -1,8 +1,120 @@
 diff --git a/media/libstagefright/MediaSync.cpp b/media/libstagefright/MediaSync.cpp
-index a3f55da..a2967f3 100644
+index cf7b929..a055fd7 100644
 --- a/media/libstagefright/MediaSync.cpp
 +++ b/media/libstagefright/MediaSync.cpp
-@@ -816,3 +816,6 @@ MediaSync::InputListener::~InputListener() {}
+@@ -91,9 +91,21 @@ MediaSync::~MediaSync() {
+     }
+ }
+
++void MediaSync::release() {
++    Mutex::Autolock lock(mMutex);
++    // A promoted input listener can own the last reference while waiting
++    // for a buffer. Stop it before the client drops its reference.
++    mIsAbandoned = true;
++    mReleaseCondition.broadcast();
++}
++
+ status_t MediaSync::setSurface(const sp<IGraphicBufferProducer> &output) {
+     Mutex::Autolock lock(mMutex);
+
++    if (mIsAbandoned) {
++        return NO_INIT;
++    }
++
+     if (output == mOutput) {
+         return NO_ERROR;  // same output surface.
+     }
+@@ -201,7 +213,7 @@ status_t MediaSync::createInputSurface(
+
+     Mutex::Autolock lock(mMutex);
+
+-    if (mOutput == NULL) {
++    if (mIsAbandoned || mOutput == NULL) {
+         return NO_INIT;
+     }
+
+@@ -542,7 +554,7 @@ void MediaSync::onDrainVideo_l() {
+         return;
+     }
+
+-    while (!mBufferItems.empty()) {
++    while (!mIsAbandoned && !mBufferItems.empty()) {
+         int64_t nowUs = ALooper::GetNowUs();
+         BufferItem *bufferItem = &*mBufferItems.begin();
+         int64_t itemMediaUs = bufferItem->mTimestamp / 1000;
+@@ -611,14 +623,12 @@ void MediaSync::onFrameAvailableFromInput() {
+         if (mReleaseCondition.waitRelative(mMutex, kAcquireWaitTimeout) != OK) {
+             ALOGI_IF(mPlaybackRate != 0.f, "still waiting to release a buffer before acquire");
+         }
++    }
+
+-        // If the sync is abandoned while we are waiting, the release
+-        // condition variable will be broadcast, and we should just return
+-        // without attempting to do anything more (since the input queue will
+-        // also be abandoned).
+-        if (mIsAbandoned) {
+-            return;
+-        }
++    // Abandonment or owner release may precede this callback or wake it
++    // from the wait above. Do not touch the input in either case.
++    if (mIsAbandoned || mInput == NULL) {
++        return;
+     }
+
+     // Acquire and detach the buffer from the input.
+@@ -721,8 +731,8 @@ void MediaSync::renderOneBufferItem_l(const BufferItem &bufferItem) {
+ void MediaSync::onBufferReleasedByOutput(sp<IGraphicBufferProducer> &output) {
+     Mutex::Autolock lock(mMutex);
+
+-    if (output != mOutput) {
+-        return;  // This is not the current output, ignore.
++    if (mIsAbandoned || mInput == NULL || output != mOutput) {
++        return;  // No active input or this is not the current output.
+     }
+
+     sp<GraphicBuffer> buffer;
+@@ -739,12 +749,6 @@ void MediaSync::onBufferReleasedByOutput(sp<IGraphicBufferProducer> &output) {
+
+     ALOGV("detached buffer %#llx from output", (long long)buffer->getId());
+
+-    // If we've been abandoned, we can't return the buffer to the input, so just
+-    // move on.
+-    if (mIsAbandoned) {
+-        return;
+-    }
+-
+     ssize_t ix = mBuffersSentToOutput.indexOfKey(buffer->getId());
+     if (ix < 0) {
+         // The buffer is unknown, maybe leftover, ignore.
+@@ -790,12 +794,12 @@ void MediaSync::returnBufferToInput_l(
+ void MediaSync::onAbandoned_l(bool isInput) {
+     ALOGE("the %s has abandoned me", (isInput ? "input" : "output"));
+     if (!mIsAbandoned) {
+-        if (isInput) {
++        mIsAbandoned = true;
++        if (isInput && mOutput != NULL) {
+             mOutput->disconnect(NATIVE_WINDOW_API_MEDIA);
+-        } else {
++        } else if (!isInput && mInput != NULL) {
+             mInput->consumerDisconnect();
+         }
+-        mIsAbandoned = true;
+     }
+     mReleaseCondition.broadcast();
+ }
+@@ -805,6 +809,9 @@ void MediaSync::onMessageReceived(const sp<AMessage> &msg) {
+         case kWhatDrainVideo:
+         {
+             Mutex::Autolock lock(mMutex);
++            if (mIsAbandoned) {
++                break;
++            }
+             if (mNextBufferItemMediaUs != -1) {
+                 int64_t nowUs = ALooper::GetNowUs();
+                 int64_t itemRealUs = getRealTime(mNextBufferItemMediaUs, nowUs);
+@@ -835,7 +842,10 @@ MediaSync::InputListener::InputListener(const sp<MediaSync> &sync)
+ MediaSync::InputListener::~InputListener() {}
+
  void MediaSync::InputListener::onFrameAvailable(const BufferItem &/* item */) {
 -    mSync->onFrameAvailableFromInput();
 +    sp<MediaSync> sync = mSync.promote();
@@ -10,7 +122,11 @@ index a3f55da..a2967f3 100644
 +        sync->onFrameAvailableFromInput();
 +    }
  }
-@@ -826,4 +829,8 @@ void MediaSync::InputListener::onSidebandStreamChanged() {
+
+ // We don't care about sideband streams, since we won't relay them.
+@@ -845,8 +855,12 @@ void MediaSync::InputListener::onSidebandStreamChanged() {
+
+
  void MediaSync::InputListener::binderDied(const wp<IBinder> &/* who */) {
 -    Mutex::Autolock lock(mSync->mMutex);
 -    mSync->onAbandoned_l(true /* isInput */);
@@ -21,7 +137,11 @@ index a3f55da..a2967f3 100644
 +    Mutex::Autolock lock(sync->mMutex);
 +    sync->onAbandoned_l(true /* isInput */);
  }
-@@ -838,3 +845,7 @@ MediaSync::OutputListener::~OutputListener() {}
+
+ MediaSync::OutputListener::OutputListener(const sp<MediaSync> &sync,
+@@ -857,12 +871,23 @@ MediaSync::OutputListener::OutputListener(const sp<MediaSync> &sync,
+ MediaSync::OutputListener::~OutputListener() {}
+
  void MediaSync::OutputListener::onBufferReleased() {
 -    mSync->onBufferReleasedByOutput(mOutput);
 +    sp<MediaSync> sync = mSync.promote();
@@ -30,7 +150,7 @@ index a3f55da..a2967f3 100644
 +        sync->onBufferReleasedByOutput(output);
 +    }
  }
-@@ -842,4 +853,11 @@ void MediaSync::OutputListener::onBufferReleased() {
+
  void MediaSync::OutputListener::binderDied(const wp<IBinder> &/* who */) {
 -    Mutex::Autolock lock(mSync->mMutex);
 -    mSync->onAbandoned_l(false /* isInput */);
@@ -44,19 +164,47 @@ index a3f55da..a2967f3 100644
 +        sync->onAbandoned_l(false /* isInput */);
 +    }
  }
+
+ } // namespace android
 diff --git a/media/libstagefright/include/media/stagefright/MediaSync.h b/media/libstagefright/include/media/stagefright/MediaSync.h
-index ef8cb23..f6a86f4 100644
+index ef8cb23..dc9ed13 100644
 --- a/media/libstagefright/include/media/stagefright/MediaSync.h
 +++ b/media/libstagefright/include/media/stagefright/MediaSync.h
-@@ -165,3 +165,3 @@ private:
+@@ -74,6 +74,9 @@ public:
+     // Create an instance of MediaSync.
+     static sp<MediaSync> create();
+
++    // Stop callbacks before the owner drops its reference.
++    void release();
++
+     // Called when MediaSync is used to render video. It should be called
+     // before createInputSurface().
+     status_t setSurface(const sp<IGraphicBufferProducer> &output);
+@@ -163,7 +166,7 @@ private:
+         virtual void binderDied(const wp<IBinder> &who);
+
      private:
 -        sp<MediaSync> mSync;
 +        wp<MediaSync> mSync;
      };
-@@ -183,4 +183,4 @@ private:
+
+     // This is a thin wrapper class that lets us listen to
+@@ -181,13 +184,13 @@ private:
+         virtual void binderDied(const wp<IBinder> &who);
+
      private:
 -        sp<MediaSync> mSync;
 -        sp<IGraphicBufferProducer> mOutput;
 +        wp<MediaSync> mSync;
 +        wp<IGraphicBufferProducer> mOutput;
      };
+
+-    // mIsAbandoned is set to true when the input or output dies.
+-    // Once the MediaSync has been abandoned by one side, it will disconnect
+-    // from the other side and not attempt to communicate with it further.
++    // mIsAbandoned is set to true when the input or output dies or the owner
++    // releases MediaSync. Callbacks must stop; connected queues are
++    // disconnected by abandonment handling or destruction.
+     bool mIsAbandoned;
+
+     mutable Mutex mMutex;

@@ -1,0 +1,12 @@
+diff --git a/media/jni/android_media_MediaSync.cpp b/media/jni/android_media_MediaSync.cpp
+index d1ce30a..4b68919 100644
+--- a/media/jni/android_media_MediaSync.cpp
++++ b/media/jni/android_media_MediaSync.cpp
+@@ -59,6 +59,7 @@ JMediaSync::JMediaSync() {
+ }
+
+ JMediaSync::~JMediaSync() {
++    mSync->release();
+ }
+
+ status_t JMediaSync::setSurface(const sp<IGraphicBufferProducer> &bufferProducer) {
