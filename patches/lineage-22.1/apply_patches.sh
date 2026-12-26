@@ -99,8 +99,17 @@ add_patch \
     "$PATCH_DIR/drm_hwcomposer_i915_hdcp_desired.patch" \
     "Optional i915 HDMI HDCP Desired request"
 
+add_patch \
+    packages/apps/TV \
+    "$PATCH_DIR/packages_apps_tv_non_user_surface.patch" \
+    "Live TV video surface on non-user builds"
+
 declare -A RESET_REPOS=()
 for repo in "${PATCH_REPOS[@]}"; do
+    # Apply the Live TV patch without discarding local app changes.
+    if [[ "$repo" == packages/apps/TV ]]; then
+        continue
+    fi
     if [[ -z "${RESET_REPOS[$repo]+x}" ]]; then
         reset_patch_repo "$repo"
         RESET_REPOS["$repo"]=1
