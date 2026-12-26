@@ -75,7 +75,7 @@ add_patch \
 
 add_patch \
     frameworks/av \
-    "$ANDROID_BUILD_TOP/vendor/maleicacid/tv/tis/platform_patches/lineage-22.1/frameworks_av_mediasync_listener_lifetime.patch" \
+    "$PATCH_DIR/frameworks_av_mediasync_listener_lifetime.patch" \
     "MediaSync listener lifetime"
 
 add_patch \
